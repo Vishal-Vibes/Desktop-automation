@@ -3,6 +3,7 @@ import Shell, { Page } from './Shell'
 import Login from './screens/Login'
 import Dashboard from './screens/Dashboard'
 import Tasks from './screens/Tasks'
+import Calendar from './screens/Calendar'
 import Email from './screens/Email'
 import Docs from './screens/Docs'
 import Chat from './screens/Chat'
@@ -52,6 +53,7 @@ export default function App() {
       {page === 'email' && <Email />}
       {page === 'docs' && <Docs />}
       {page === 'tasks' && <Tasks tasks={tasks} setTasks={setTasks} />}
+      {page === 'calendar' && <Calendar />}
       {page === 'chat' && <Chat seed={seed} clearSeed={() => setSeed('')} />}
       {page === 'profile' && <Profile profile={profile} setProfile={setProfile} onLogout={() => setAuth(false)} />}
       {page === 'settings' && <Settings />}
