@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 from datetime import datetime, timezone
 from email.utils import parseaddr
@@ -55,7 +56,7 @@ def _find_body(payload: dict) -> str:
 
 def _credentials(interactive: bool = False):
     stored = keyring.get_password(SERVICE_NAME, TOKEN_KEY)
-    creds = Credentials.from_authorized_user_info(eval(stored), SCOPES) if stored else None
+    creds = Credentials.from_authorized_user_info(json.loads(stored), SCOPES) if stored else None
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())
         keyring.set_password(SERVICE_NAME, TOKEN_KEY, creds.to_json())
