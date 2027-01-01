@@ -11,8 +11,10 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from dotenv import load_dotenv
 
 APP_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(APP_DIR / ".env")
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(APP_DIR / "data" / "faculty_assistant.sqlite3")))
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if x.strip()]
 
