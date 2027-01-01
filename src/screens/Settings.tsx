@@ -23,7 +23,7 @@ export default function Settings() {
         <Card accent="#0FB5A6" className="p-6">
           <div className="flex items-center gap-3 mb-4"><IconTile n="shield" color="#0FB5A6" /><h2 className="font-bold text-lg">Data handling</h2></div>
           <div className="space-y-4 text-sm">
-            <div><p className="font-semibold">Local database</p><p className="text-[#5b5680] mt-1">Email and task records are stored in the local SQLite database under backend/data/ by default. That folder is ignored by Git.</p></div>
+            <div><p className="font-semibold">Local database</p><p className="text-[#5b5680] mt-1">Emails, tasks, calendar proposals and extracted document text are stored in the local SQLite database under backend/data/ by default. Uploaded source files are stored in backend/data/documents/. These data folders are ignored by Git.</p></div>
             <div><p className="font-semibold">Gmail access</p><p className="text-[#5b5680] mt-1">The integration requests the Gmail read-only scope. It does not send, modify or delete messages.</p></div>
             <div><p className="font-semibold">OAuth credentials</p><p className="text-[#5b5680] mt-1">OAuth tokens are stored through the operating-system credential manager. Google client credentials remain in a local ignored file.</p></div>
             <div><p className="font-semibold">AI provider key</p><p className="text-[#5b5680] mt-1">The AI API key is read by the backend from backend/.env. It is not exposed to the browser.</p></div>
@@ -46,13 +46,13 @@ export default function Settings() {
           <li>AI task suggestions require faculty review before a task is saved.</li>
           <li>Reply generation creates a draft only. No email is sent.</li>
           <li>Calendar proposals require a separate approval before a Google Calendar event is created.</li>
-          <li>Document indexing, multi-user authentication, role management and data export/deletion are not implemented in this build.</li>
+          <li>OCR for scanned PDFs, multi-user accounts, department roles, backups and data export are not implemented in this build. Uploaded documents can be deleted from the Documents screen.</li>
           <li>Keep the backend bound to 127.0.0.1. This version is not ready to expose to the public internet or multiple users.</li>
         </ul>
       </Card>
       <Card className="p-5">
         <h2 className="font-bold">Local operation</h2>
-        <p className="text-sm text-[#5b5680] mt-1">This application does not yet provide a real account password system. Secure your Windows user account and do not treat the local workspace screen as multi-user authentication.</p>
+        <p className="text-sm text-[#5b5680] mt-1">A local owner password protects the API. The password is stored as an Argon2 hash and sessions expire after 12 hours; the session token is held in browser memory and is not persisted across page reloads. This is single-owner local authentication, not multi-user identity or role-based access.</p>
       </Card>
     </div>
   )
