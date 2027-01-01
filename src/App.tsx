@@ -10,7 +10,7 @@ import Chat from './screens/Chat'
 import Settings from './screens/Settings'
 import Profile from './screens/Profile'
 import { Task, initialProfile } from './data'
-import { listTasks, toUiTask, updateTask } from './api'
+import { authLogout, listTasks, setApiToken, toUiTask, updateTask } from './api'
 
 export default function App() {
   const [auth, setAuth] = useState(false)
@@ -20,6 +20,24 @@ export default function App() {
   const [seed, setSeed] = useState('')
   const [backendError, setBackendError] = useState('')
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setApiToken(null)
+      setAuth(false)
+      setTasks([])
+    }
+    window.addEventListener('assistant:unauthorized', handleUnauthorized)
+    return () => window.removeEventListener('assistant:unauthorized', handleUnauthorized)
+  }, [])
+
+  const signOut = () => {
+    void authLogout().catch(() => undefined).finally(() => {
+      setApiToken(null)
+      setAuth(false)
+      setTasks([])
+    })
+  }
 
   useEffect(() => {
     if (!auth) return
@@ -44,7 +62,7 @@ export default function App() {
     }
   }
 
-  if (!auth) return <Login onLogin={() => { setAuth(true); setPage('dashboard') }} />
+  if (!auth) return <Login onLogin={(token) => { setApiToken(token); setAuth(true); setPage('dashboard') }} />
   return (
     <Shell page={page} go={setPage} profile={profile}>
       {backendError && <div role="alert" className="mb-4 rounded-xl border border-[#F0B6B6] bg-[#FFF1F1] px-4 py-3 text-sm text-[#8A1F1F]">{backendError}</div>}
@@ -55,7 +73,7 @@ export default function App() {
       {page === 'tasks' && <Tasks tasks={tasks} setTasks={setTasks} />}
       {page === 'calendar' && <Calendar />}
       {page === 'chat' && <Chat seed={seed} clearSeed={() => setSeed('')} />}
-      {page === 'profile' && <Profile profile={profile} setProfile={setProfile} onLogout={() => setAuth(false)} />}
+      {page === 'profile' && <Profile profile={profile} setProfile={setProfile} onLogout={signOut} />}
       {page === 'settings' && <Settings />}
     </Shell>
   )
