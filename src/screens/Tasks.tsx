@@ -6,7 +6,7 @@ import { createTask, updateTask } from '../api'
 export default function Tasks({ tasks, setTasks }: { tasks: Task[]; setTasks: (f: (t: Task[]) => Task[]) => void }) {
   const [tab, setTab] = useState<'Pending' | 'Completed'>('Pending')
   const [view, setView] = useState<'list' | 'cal'>('list')
-  const [title, setTitle] = useState(''); const [due, setDue] = useState(today)
+  const [title, setTitle] = useState(''); const [due, setDue] = useState('')
   const [pri, setPri] = useState<Task['priority']>('Medium')
   const [err, setErr] = useState(''); const [adding, setAdding] = useState(false)
   const [savingId, setSavingId] = useState<string | number | null>(null)
