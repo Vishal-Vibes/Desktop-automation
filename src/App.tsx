@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Shell, { Page } from './Shell'
 import Login from './screens/Login'
 import Dashboard from './screens/Dashboard'
@@ -8,18 +8,46 @@ import Docs from './screens/Docs'
 import Chat from './screens/Chat'
 import Settings from './screens/Settings'
 import Profile from './screens/Profile'
-import { initialTasks, Task, initialProfile } from './data'
+import { Task, initialProfile } from './data'
+import { listTasks, toUiTask, updateTask } from './api'
 
 export default function App() {
   const [auth, setAuth] = useState(false)
   const [page, setPage] = useState<Page>('dashboard')
-  const [tasks, setTasks] = useState<Task[]>(initialTasks)
+  const [tasks, setTasks] = useState<Task[]>([])
   const [profile, setProfile] = useState(initialProfile)
   const [seed, setSeed] = useState('')
+  const [backendError, setBackendError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!auth) return
+    let active = true
+    setLoading(true)
+    listTasks()
+      .then((items) => { if (active) { setTasks(items.map(toUiTask)); setBackendError('') } })
+      .catch((error) => { if (active) setBackendError(error instanceof Error ? error.message : 'Backend unavailable.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [auth])
+
+  const toggle = async (id: number | string) => {
+    const task = tasks.find((item) => item.id === id)
+    if (!task) return
+    try {
+      await updateTask(String(id), { status: task.done ? 'open' : 'completed' })
+      setTasks((current) => current.map((item) => item.id === id ? { ...item, done: !item.done } : item))
+      setBackendError('')
+    } catch (error) {
+      setBackendError(error instanceof Error ? error.message : 'Could not update task.')
+    }
+  }
+
   if (!auth) return <Login onLogin={() => { setAuth(true); setPage('dashboard') }} />
-  const toggle = (id: number) => setTasks((x) => x.map((t) => (t.id === id ? { ...t, done: !t.done } : t)))
   return (
     <Shell page={page} go={setPage} profile={profile}>
+      {backendError && <div role="alert" className="mb-4 rounded-xl border border-[#F0B6B6] bg-[#FFF1F1] px-4 py-3 text-sm text-[#8A1F1F]">{backendError}</div>}
+      {loading && <p className="mb-3 text-sm text-white/90">Loading your saved tasks…</p>}
       {page === 'dashboard' && <Dashboard name={profile.name} tasks={tasks} toggle={toggle} go={setPage} ask={(q) => { setSeed(q); setPage('chat') }} />}
       {page === 'email' && <Email />}
       {page === 'docs' && <Docs />}
