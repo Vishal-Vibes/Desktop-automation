@@ -18,7 +18,7 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
             <Logo size={48} />
             <h2 className="text-2xl font-extrabold mt-5">Open your workspace</h2>
             <p className="text-sm text-[#5b5680] mt-2 leading-relaxed">This build runs on your own computer and connects to its local assistant service. It does not yet provide multi-user account authentication. Keep your device account secured.</p>
-            <Button block className="mt-6 h-12" onClick={onLogin}>Continue in local mode</Button>
+            <Button block className="w-full mt-6 h-12" onClick={onLogin}>Continue in local mode</Button>
             <p className="text-xs text-[#7A7597] mt-4">No sample password is used. Configure authentication before deploying this beyond a trusted local device.</p>
           </div>
         </div>
