@@ -46,9 +46,10 @@
 - Demo password and fake document/password/storage actions were removed.
 
 ## Verified checks
-- Frontend TypeScript check and Vite production build passed in GitHub Actions for commit `df860d99b5f87fcbe4a26f513e0d99c76beeed34`.
-- Backend test suite passed in GitHub Actions for commit `6b5eb8ccfbc25cda396c377f492721e66a38727a`.
-- Document ingestion tests are being added; verify the newest workflow run before calling this branch green.
+- GitHub Actions passed for branch commit `77b010aad4d8335664dc1796c35cc63ded7882ae`.
+- Frontend: `pnpm exec tsc --noEmit` passed and `pnpm build` passed.
+- Backend: `pytest -q` passed — 8 tests, 3 dependency/deprecation warnings.
+- The backend tests cover task persistence, email suggestion acceptance, evidence filtering, calendar rejection/approval boundaries, DOCX upload, duplicate prevention, document Q&A wiring and deletion.
 
 ## Remaining before production rollout
 - Real Google OAuth setup and end-to-end testing with the owner's Gmail/Calendar account.
