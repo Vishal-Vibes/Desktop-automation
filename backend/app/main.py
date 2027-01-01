@@ -20,7 +20,11 @@ from dotenv import load_dotenv
 APP_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(APP_DIR / ".env")
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(APP_DIR / "data" / "faculty_assistant.sqlite3")))
+if not DB_PATH.is_absolute():
+    DB_PATH = (APP_DIR / DB_PATH).resolve()
 DOCUMENT_DIR = Path(os.getenv("DOCUMENT_DIR", str(DB_PATH.parent / "documents")))
+if not DOCUMENT_DIR.is_absolute():
+    DOCUMENT_DIR = (APP_DIR / DOCUMENT_DIR).resolve()
 MAX_DOCUMENT_BYTES = 15 * 1024 * 1024
 MAX_DOCUMENT_TEXT_CHARS = 2_000_000
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:8443,http://127.0.0.1:8443,http://localhost:5173,http://127.0.0.1:5173").split(",") if x.strip()]
