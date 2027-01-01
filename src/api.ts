@@ -80,3 +80,21 @@ export function toUiTask(task: ApiTask) {
     done: task.status === 'completed' || task.status === 'cancelled',
   }
 }
+
+export type CalendarProposal = {
+  id: string
+  title: string
+  description: string
+  start_at: string
+  end_at: string
+  timezone: string
+  status: 'pending_approval' | 'processing' | 'approved' | 'rejected' | 'created' | 'failed'
+  provider_event_id: string | null
+}
+export const listCalendarProposals = async () => (await request<{ items: CalendarProposal[] }>('/calendar/proposals')).items
+export const createCalendarProposal = (proposal: { title: string; description: string; start_at: string; end_at: string; timezone: string }) =>
+  request<CalendarProposal>('/calendar/proposals', { method: 'POST', body: JSON.stringify(proposal) })
+export const approveCalendarProposal = (id: string) =>
+  request<{ proposal: CalendarProposal; event_id: string }>(`/calendar/proposals/${encodeURIComponent(id)}/approve`, { method: 'POST' })
+export const rejectCalendarProposal = (id: string) =>
+  request<{ id: string; status: string }>(`/calendar/proposals/${encodeURIComponent(id)}/reject`, { method: 'POST' })
