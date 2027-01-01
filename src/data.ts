@@ -1,5 +1,5 @@
 export type Task = { id: number | string; title: string; due: string; priority: 'High' | 'Medium' | 'Low'; reminder: string; done: boolean }
-const d = (off: number) => { const x = new Date(); x.setDate(x.getDate() + off); return x.toISOString().slice(0, 10) }
+const d = (off: number) => { const x = new Date(); x.setDate(x.getDate() + off); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` }
 export const today = d(0)
 export const initialTasks: Task[] = []
 export type Email = { id: number; from: string; role: string; subject: string; preview: string; time: string; cat: 'Important' | 'Students' | 'Administration' | 'Meetings'; unread?: boolean; body: string[]; summary: string[] }
