@@ -19,6 +19,8 @@ SERVICE_NAME = "FacultyDesktopAssistant"
 TOKEN_KEY = "gmail-oauth-token"
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 CLIENT_FILE = Path(os.getenv("GOOGLE_OAUTH_CLIENT_FILE", str(BACKEND_DIR / "credentials.json")))
+if not CLIENT_FILE.is_absolute():
+    CLIENT_FILE = (BACKEND_DIR / CLIENT_FILE).resolve()
 
 
 class _TextExtractor(HTMLParser):
