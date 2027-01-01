@@ -31,7 +31,20 @@ A local-first faculty productivity assistant. This branch implements the core wo
 - An explicit approval creates the Google Calendar event; rejection does not.
 - Duplicate approval is rejected.
 
-## Run locally (Windows PowerShell)
+## One-click start on Windows
+
+After cloning the repository, double-click `Start-Sarvy.bat` (or run it from PowerShell). On the first run it:
+- creates `backend/.venv` and installs Python requirements;
+- copies `backend/.env.example` to `backend/.env` if needed;
+- installs frontend dependencies with pnpm;
+- starts the API and Vite app on loopback only;
+- opens the browser at http://127.0.0.1:8443.
+
+Use `Stop-Sarvy.bat` to stop the background processes started by the launcher. Logs and process IDs are stored under `%LOCALAPPDATA%\Sarvy\`. The scripts are Windows launch helpers, not a native installer. Keep the repository folder in place after starting the app.
+
+If the first run reports that Python, Node.js or pnpm is missing, install those prerequisites, then run `Start-Sarvy.bat` again. Add Google OAuth client credentials and the OpenAI API key to the local `backend/.env` before using those integrations.
+
+## Run manually (Windows PowerShell)
 
 Terminal 1 — backend:
 ```powershell
