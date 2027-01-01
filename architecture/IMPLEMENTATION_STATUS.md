@@ -8,6 +8,8 @@
 ## Implemented in this branch
 
 ### Backend and data
+- Single local owner account with first-run password setup, Argon2 password hashing, random bearer sessions, 12-hour expiry and server-side logout revocation.
+- Protected API routes; only health and login/setup/status endpoints are public.
 - FastAPI canonical entry point at `backend/main.py`.
 - SQLite persistence for emails, tasks, task suggestions, calendar proposals, documents, sync runs and audit logs.
 - Health, task, email, document, Gmail, AI and calendar proposal endpoints.
@@ -46,10 +48,9 @@
 - Demo password and fake document/password/storage actions were removed.
 
 ## Verified checks
-- GitHub Actions passed for branch commit `77b010aad4d8335664dc1796c35cc63ded7882ae`.
-- Frontend: `pnpm exec tsc --noEmit` passed and `pnpm build` passed.
-- Backend: `pytest -q` passed — 8 tests, 3 dependency/deprecation warnings.
-- The backend tests cover task persistence, email suggestion acceptance, evidence filtering, calendar rejection/approval boundaries, DOCX upload, duplicate prevention, document Q&A wiring and deletion.
+- Earlier pre-auth baseline: GitHub Actions passed for branch commit `77b010aad4d8335664dc1796c35cc63ded7882ae` (frontend typecheck/build and 8 backend tests).
+- Current branch adds local owner authentication and tests; rerun the latest GitHub Actions workflow before treating the updated branch as green.
+- Test coverage includes task persistence, email suggestion acceptance, evidence filtering, calendar approval boundaries, DOCX upload, duplicate prevention, document Q&A wiring, deletion and local authentication.
 
 ## Remaining before production rollout
 - Real Google OAuth setup and end-to-end testing with the owner's Gmail/Calendar account.
