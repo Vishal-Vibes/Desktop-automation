@@ -141,3 +141,68 @@ def test_calendar_event_is_created_only_after_approval(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert client.post(f"/api/v1/calendar/proposals/{proposal_id}/approve").status_code == 409
     assert len(calls) == 1
+
+
+def test_docx_upload_search_delete_and_duplicate_protection(tmp_path, monkeypatch):
+    from io import BytesIO
+    from docx import Document
+
+    monkeypatch.setattr(api, "DB_PATH", tmp_path / "documents.sqlite3")
+    monkeypatch.setattr(api, "DOCUMENT_DIR", tmp_path / "documents")
+    api.init_db()
+
+    document = Document()
+    document.add_heading("Attendance Policy", level=1)
+    document.add_paragraph("Students must maintain at least 75 percent attendance.")
+    document.add_paragraph("Applications for condonation must be submitted to the department office.")
+    buffer = BytesIO()
+    document.save(buffer)
+    content = buffer.getvalue()
+
+    client = TestClient(api.app)
+    uploaded = client.post(
+        "/api/v1/documents/upload",
+        files={"file": ("attendance-policy.docx", content, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+    assert uploaded.status_code == 201
+    record = uploaded.json()["data"]
+    assert record["extension"] == "docx"
+    assert record["source_count"] == 1
+    document_id = record["id"]
+
+    duplicate = client.post(
+        "/api/v1/documents/upload",
+        files={"file": ("copy.docx", content, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+    assert duplicate.status_code == 409
+
+    detail = client.get(f"/api/v1/documents/{document_id}")
+    assert detail.status_code == 200
+    assert "75 percent attendance" in detail.json()["data"]["preview"][0]["text"]
+
+    from app.services import ai
+    monkeypatch.setattr(ai, "answer_document_question", lambda question, sources: {
+        "answer": "The document states 75 percent attendance.",
+        "sources": [sources[0]["reference"]],
+    })
+    answer = client.post(f"/api/v1/documents/{document_id}/ask", json={"question": "What is the attendance requirement?"})
+    assert answer.status_code == 200
+    assert answer.json()["data"]["sources"] == ["Paragraphs 1-2"]
+
+    removed = client.delete(f"/api/v1/documents/{document_id}")
+    assert removed.status_code == 200
+    assert removed.json()["data"]["deleted"] is True
+    assert client.get(f"/api/v1/documents/{document_id}").status_code == 404
+
+
+def test_document_upload_rejects_unsupported_and_fake_pdf(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "DB_PATH", tmp_path / "invalid-documents.sqlite3")
+    monkeypatch.setattr(api, "DOCUMENT_DIR", tmp_path / "documents")
+    api.init_db()
+    client = TestClient(api.app)
+
+    unsupported = client.post("/api/v1/documents/upload", files={"file": ("notes.txt", b"not supported", "text/plain")})
+    assert unsupported.status_code == 415
+
+    fake_pdf = client.post("/api/v1/documents/upload", files={"file": ("fake.pdf", b"this is not a PDF", "application/pdf")})
+    assert fake_pdf.status_code == 415
