@@ -112,3 +112,32 @@ def test_calendar_proposal_validates_time_order(tmp_path, monkeypatch):
         "end_at": "2027-01-05T10:00:00+05:30",
     })
     assert response.status_code == 422
+
+
+def test_calendar_event_is_created_only_after_approval(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "DB_PATH", tmp_path / "calendar-approval.sqlite3")
+    api.init_db()
+    from calendar_module import calendar_service
+    calls = []
+    monkeypatch.setattr(
+        calendar_service,
+        "create_calendar_event",
+        lambda summary, description, start, end: calls.append((summary, start, end)) or {"id": "google-event-123"},
+    )
+    client = TestClient(api.app)
+    proposal = client.post("/api/v1/calendar/proposals", json={
+        "title": "Faculty review",
+        "description": "Review academic progress",
+        "start_at": "2027-01-08T10:00:00+05:30",
+        "end_at": "2027-01-08T11:00:00+05:30",
+    })
+    assert proposal.status_code == 201
+    proposal_id = proposal.json()["data"]["id"]
+    assert calls == []
+
+    approved = client.post(f"/api/v1/calendar/proposals/{proposal_id}/approve")
+    assert approved.status_code == 200
+    assert approved.json()["data"]["event_id"] == "google-event-123"
+    assert len(calls) == 1
+    assert client.post(f"/api/v1/calendar/proposals/{proposal_id}/approve").status_code == 409
+    assert len(calls) == 1
