@@ -38,7 +38,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...(init.headers || {}) },
+      headers: { ...(typeof FormData !== 'undefined' && init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(init.headers || {}) },
     })
   } catch {
     throw new Error('Cannot reach the local assistant service. Start the backend at 127.0.0.1:8000 and retry.')
@@ -98,3 +98,25 @@ export const approveCalendarProposal = (id: string) =>
   request<{ proposal: CalendarProposal; event_id: string }>(`/calendar/proposals/${encodeURIComponent(id)}/approve`, { method: 'POST' })
 export const rejectCalendarProposal = (id: string) =>
   request<{ id: string; status: string }>(`/calendar/proposals/${encodeURIComponent(id)}/reject`, { method: 'POST' })
+
+
+export type DocumentRecord = {
+  id: string
+  original_name: string
+  extension: 'pdf' | 'docx'
+  size_bytes: number
+  source_count: number
+  created_at: string
+}
+export type DocumentDetail = DocumentRecord & { preview: { reference: string; text: string }[] }
+export const listDocuments = async () => (await request<{ items: DocumentRecord[] }>('/documents')).items
+export const getDocument = (id: string) => request<DocumentDetail>(`/documents/${encodeURIComponent(id)}`)
+export const uploadDocument = (file: File) => {
+  const body = new FormData()
+  body.append('file', file)
+  return request<DocumentRecord>('/documents/upload', { method: 'POST', body })
+}
+export const askDocument = (id: string, question: string) =>
+  request<{ answer: string; sources: string[] }>(`/documents/${encodeURIComponent(id)}/ask`, { method: 'POST', body: JSON.stringify({ question }) })
+export const deleteDocument = (id: string) =>
+  request<{ id: string; deleted: boolean }>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' })
