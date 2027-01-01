@@ -30,7 +30,7 @@ export default function Settings() {
           </div>
         </Card>
         <Card accent={ACCENT.email} className="p-6">
-          <div className="flex items-center justify-between gap-3 mb-4"><div className="flex items-center gap-3"><IconTile n="mail" color={ACCENT.email} /><h2 className="font-bold text-lg">Gmail connection</h2></div><Button size="sm" variant="secondary" loading={loading} onClick={refresh}>Refresh</Button></div>
+          <div className="flex items-center justify-between gap-3 mb-4"><div className="flex items-center gap-3"><IconTile n="mail" color={ACCENT.email} /><h2 className="font-bold text-lg">Gmail connection</h2></div><Button variant="secondary" loading={loading} onClick={refresh}>Refresh</Button></div>
           {gmail ? <div className="space-y-3 text-sm">
             <div className="flex items-center justify-between"><span>Connection</span><Tag tone={gmail.connected ? 'green' : 'amber'}>{gmail.connected ? 'Connected' : 'Not connected'}</Tag></div>
             <div className="flex items-center justify-between"><span>OAuth client file</span><Tag tone={gmail.credentials_file_present ? 'green' : 'amber'}>{gmail.credentials_file_present ? 'Present' : 'Missing'}</Tag></div>
