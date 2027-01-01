@@ -14,6 +14,8 @@ SERVICE_NAME = "FacultyDesktopAssistant"
 TOKEN_KEY = "calendar-oauth-token"
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 CREDENTIALS_FILE = Path(os.getenv("GOOGLE_CALENDAR_CLIENT_FILE", os.getenv("GOOGLE_OAUTH_CLIENT_FILE", str(BACKEND_DIR / "credentials.json"))))
+if not CREDENTIALS_FILE.is_absolute():
+    CREDENTIALS_FILE = (BACKEND_DIR / CREDENTIALS_FILE).resolve()
 LEGACY_TOKEN_FILE = BACKEND_DIR / "token.json"
 
 
