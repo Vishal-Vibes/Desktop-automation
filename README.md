@@ -49,7 +49,7 @@ pnpm install
 pnpm dev
 ```
 
-The API is available at http://127.0.0.1:8000, API docs at http://127.0.0.1:8000/docs, and the Vite app runs on port 8443 by default.
+The API is available at http://127.0.0.1:8000, API docs at http://127.0.0.1:8000/docs, and the Vite app runs on port 8443 by default. On first launch, create a local owner password of at least 12 characters. Later launches require that password. Local sessions expire after 12 hours; reloading the browser requires signing in again.
 
 ## Google OAuth setup
 1. Create a Google OAuth Desktop application client in Google Cloud.
@@ -58,7 +58,7 @@ The API is available at http://127.0.0.1:8000, API docs at http://127.0.0.1:8000
 4. Start the backend and use **Connect Gmail** from the Email Assistant screen.
 5. The Calendar connection is initialized when an approved calendar proposal is created.
 
-OAuth tokens are stored through Python keyring using the operating-system credential manager. If the OS credential manager is unavailable, the integration fails clearly; it does not fall back to storing tokens in the frontend or Git.
+The local owner password is stored as an Argon2 hash. API session tokens are random, stored only as SHA-256 digests in SQLite, expire after 12 hours and can be revoked by signing out. The frontend keeps the bearer token in memory only; reloading requires a new sign-in. Google OAuth tokens are stored through Python keyring using the operating-system credential manager. If the OS credential manager is unavailable, the Google integration fails clearly; it does not fall back to storing Google tokens in the frontend or Git.
 
 ## AI setup
 Set `OPENAI_API_KEY` in `backend/.env`. The key stays on the backend machine and is never returned to the frontend. Configure `OPENAI_MODEL` to a model available to your account. Without a key, AI analysis and document questions return an explicit configuration error; the product does not display fabricated answers.
@@ -83,7 +83,7 @@ GitHub Actions runs backend tests plus frontend TypeScript checking and a produc
 
 ## Not yet a production desktop release
 - The React app is still run as a local Vite application; native desktop packaging (Tauri or equivalent) is not implemented.
-- Multi-user authentication, roles and per-user authorization are not implemented.
+- Multi-user accounts, department roles, per-user permissions and password recovery are not implemented. The current login is a single local owner account.
 - OCR for scanned documents and extraction from email attachments are not implemented.
 - Backup/restore, operational monitoring and real-account end-to-end validation are still required.
 - Google OAuth client credentials and the AI API key must be configured locally by the owner.
