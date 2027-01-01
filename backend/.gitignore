@@ -1,15 +1,19 @@
+# Google OAuth secrets and local tokens
 credentials.json
 token.json
-.env# Google credentials
-credentials.json
-token.json
-
-# Environment variables
 .env
 
-# Python cache files
+# Local business/faculty data
+data/
+*.sqlite
+*.sqlite3
+*.db
+
+# Python runtime artifacts
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.mypy_cache/
 
 # Virtual environments
 venv/

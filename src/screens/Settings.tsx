@@ -1,56 +1,59 @@
-import { useState } from 'react'
-import { Button, Card, ErrorNote, Field, Icon, IconTile, inputCls } from '../ui'
+import { useEffect, useState } from 'react'
+import { Button, Card, ErrorNote, IconTile, ACCENT, Tag } from '../ui'
+import { getGmailStatus } from '../api'
 
-const items = [['Emails & drafts', 182, '#FF6B6B'], ['Documents & indexes', 640, '#0FB5A6'], ['Tasks & reminders', 12, '#FFB800'], ['Chat history', 46, '#7B2FF7']] as const
 export default function Settings() {
-  const [cur, setCur] = useState(''); const [nw, setNw] = useState(''); const [cf, setCf] = useState('')
-  const [err, setErr] = useState(''); const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false)
-  const [confirm, setConfirm] = useState(false); const [cleared, setCleared] = useState(false); const [clearing, setClearing] = useState(false)
-  const total = cleared ? 0 : items.reduce((a, b) => a + b[1], 0)
-  const save = (e: React.FormEvent) => {
-    e.preventDefault(); setOk(false)
-    if (!cur) return setErr('Enter your current password.')
-    if (nw.length < 8) return setErr('New password must be at least 8 characters.')
-    if (nw !== cf) return setErr('New password and confirmation do not match.')
-    setErr(''); setBusy(true); setTimeout(() => { setBusy(false); setOk(true); setCur(''); setNw(''); setCf('') }, 800)
+  const [gmail, setGmail] = useState<{ connected: boolean; credentials_file_present: boolean; warning?: string } | null>(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const refresh = async () => {
+    setLoading(true); setError('')
+    try { setGmail(await getGmailStatus()) }
+    catch (err) { setError(err instanceof Error ? err.message : 'Could not read integration status.') }
+    finally { setLoading(false) }
   }
+  useEffect(() => { void refresh() }, [])
+
   return (
     <div className="max-w-[1000px] mx-auto space-y-5">
-      <div><h1 className="text-3xl font-extrabold text-white">Privacy & Settings</h1><p className="text-white mt-1">Everything Sarvy learns stays on this device.</p></div>
+      <div><h1 className="text-3xl font-extrabold text-white">Privacy & Settings</h1><p className="text-white mt-1">Review where this build stores information and which actions it can perform.</p></div>
+      {error && <ErrorNote>{error}</ErrorNote>}
       <div className="grid grid-cols-2 gap-5 items-start">
-        <Card accent="#E6006F" className="p-6">
-          <div className="flex items-center gap-3 mb-4"><IconTile n="lock" color="#E6006F" /><h2 className="font-bold text-lg">Change password</h2></div>
-          <form onSubmit={save} className="space-y-3.5">
-            <Field label="Current password"><input type="password" className={inputCls} value={cur} onChange={(e) => setCur(e.target.value)} /></Field>
-            <Field label="New password"><input type="password" className={inputCls} value={nw} onChange={(e) => setNw(e.target.value)} /></Field>
-            <Field label="Confirm new password"><input type="password" className={inputCls} value={cf} onChange={(e) => setCf(e.target.value)} /></Field>
-            {err && <ErrorNote>{err}</ErrorNote>}
-            {ok && <div className="rounded-[10px] bg-[#D6F5EF] text-[#05645B] px-3 py-2.5 text-sm font-medium">Password updated successfully.</div>}
-            <Button type="submit" loading={busy}>Update password</Button>
-          </form>
-        </Card>
-        <Card accent="#7B2FF7" className="p-6">
-          <div className="flex items-center gap-3 mb-4"><IconTile n="disk" color="#7B2FF7" /><div><h2 className="font-bold text-lg">Local storage usage</h2><p className="text-sm text-[#4d4875]">{total} MB of 2 GB used</p></div></div>
-          <div className="h-3 rounded-full bg-[#EFEAFB] flex overflow-hidden mb-4">{items.map(([l, v, c]) => <div key={l} style={{ width: `${((cleared ? 0 : v) / 2048) * 100 * 4}%`, background: c }} />)}</div>
-          {items.map(([l, v, c]) => <div key={l} className="flex items-center gap-3 py-2 text-sm border-b border-[#ECE8F7] last:border-0"><span className="w-3 h-3 rounded-full" style={{ background: c }} /><span className="flex-1">{l}</span><span className="font-semibold">{cleared ? 0 : v} MB</span></div>)}
-          <div className="mt-5 rounded-xl bg-[#FFF1F4] p-4">
-            <p className="font-bold text-[#8A0A2C]">Clear stored data</p>
-            <p className="text-sm text-[#5a2a38] mt-1">Removes emails, documents, tasks and chat history saved on this device.</p>
-            <Button variant="danger" icon="trash" className="mt-3" disabled={cleared} onClick={() => setConfirm(true)}>{cleared ? 'Nothing to clear' : 'Clear stored data'}</Button>
+        <Card accent="#0FB5A6" className="p-6">
+          <div className="flex items-center gap-3 mb-4"><IconTile n="shield" color="#0FB5A6" /><h2 className="font-bold text-lg">Data handling</h2></div>
+          <div className="space-y-4 text-sm">
+            <div><p className="font-semibold">Local database</p><p className="text-[#5b5680] mt-1">Emails, tasks, calendar proposals and extracted document text are stored in the local SQLite database under backend/data/ by default. Uploaded source files are stored in backend/data/documents/. These data folders are ignored by Git.</p></div>
+            <div><p className="font-semibold">Gmail access</p><p className="text-[#5b5680] mt-1">The integration requests the Gmail read-only scope. It does not send, modify or delete messages.</p></div>
+            <div><p className="font-semibold">OAuth credentials</p><p className="text-[#5b5680] mt-1">OAuth tokens are stored through the operating-system credential manager. Google client credentials remain in a local ignored file.</p></div>
+            <div><p className="font-semibold">AI provider key</p><p className="text-[#5b5680] mt-1">The AI API key is read by the backend from backend/.env. It is not exposed to the browser.</p></div>
           </div>
+        </Card>
+        <Card accent={ACCENT.email} className="p-6">
+          <div className="flex items-center justify-between gap-3 mb-4"><div className="flex items-center gap-3"><IconTile n="mail" color={ACCENT.email} /><h2 className="font-bold text-lg">Gmail connection</h2></div><Button variant="secondary" loading={loading} onClick={refresh}>Refresh</Button></div>
+          {gmail ? <div className="space-y-3 text-sm">
+            <div className="flex items-center justify-between"><span>Connection</span><Tag tone={gmail.connected ? 'green' : 'amber'}>{gmail.connected ? 'Connected' : 'Not connected'}</Tag></div>
+            <div className="flex items-center justify-between"><span>OAuth client file</span><Tag tone={gmail.credentials_file_present ? 'green' : 'amber'}>{gmail.credentials_file_present ? 'Present' : 'Missing'}</Tag></div>
+            <p className="text-[#5b5680]">Permission: gmail.readonly</p>
+            {gmail.warning && <p className="text-[#8A1F1F]">{gmail.warning}</p>}
+            {!gmail.credentials_file_present && <p className="rounded-lg bg-[#FFF4D6] p-3 text-[#6B4A00]">Place your Google OAuth Desktop client file at backend/credentials.json. Do not upload it to GitHub or share it in chat.</p>}
+          </div> : <p className="text-sm text-[#5b5680]">Checking local backend…</p>}
         </Card>
       </div>
-      {confirm && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-[#14002e]/60 backdrop-blur-sm" role="dialog" aria-modal>
-          <div className="card w-[420px] p-6 pop">
-            <span className="grid place-items-center w-12 h-12 rounded-full bg-[#FFE3E8] text-[#B3123A]"><Icon n="alert" s={24} /></span>
-            <h3 className="text-xl font-bold mt-4">Clear all stored data?</h3>
-            <p className="text-sm text-[#4d4875] mt-2">This permanently deletes {total} MB of local emails, documents, tasks and chats. This cannot be undone.</p>
-            <div className="flex justify-end gap-2 mt-6"><Button variant="secondary" onClick={() => setConfirm(false)}>Cancel</Button>
-              <Button variant="danger" loading={clearing} onClick={() => { setClearing(true); setTimeout(() => { setClearing(false); setCleared(true); setConfirm(false) }, 900) }}>Yes, clear data</Button></div>
-          </div>
-        </div>
-      )}
+      <Card accent={ACCENT.tasks} className="p-6">
+        <div className="flex items-center gap-3 mb-4"><IconTile n="lock" color={ACCENT.tasks} /><h2 className="font-bold text-lg">Current release boundaries</h2></div>
+        <ul className="list-disc pl-5 space-y-2 text-sm text-[#4d4875]">
+          <li>AI task suggestions require faculty review before a task is saved.</li>
+          <li>Reply generation creates a draft only. No email is sent.</li>
+          <li>Calendar proposals require a separate approval before a Google Calendar event is created.</li>
+          <li>OCR for scanned PDFs, multi-user accounts, department roles, backups and data export are not implemented in this build. Uploaded documents can be deleted from the Documents screen.</li>
+          <li>Keep the backend bound to 127.0.0.1. This version is not ready to expose to the public internet or multiple users.</li>
+        </ul>
+      </Card>
+      <Card className="p-5">
+        <h2 className="font-bold">Local operation</h2>
+        <p className="text-sm text-[#5b5680] mt-1">A local owner password protects the API. The password is stored as an Argon2 hash and sessions expire after 12 hours; the session token is held in browser memory and is not persisted across page reloads. This is single-owner local authentication, not multi-user identity or role-based access.</p>
+      </Card>
     </div>
   )
 }

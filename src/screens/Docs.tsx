@@ -1,83 +1,119 @@
-import { useRef, useState } from 'react'
-import { Button, Card, Empty, ErrorNote, Icon, IconTile, Tag, ACCENT, cn, Spinner } from '../ui'
-import { docs as seed, Doc, docQA } from '../data'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Card, Empty, ErrorNote, Field, Icon, IconTile, Tag, ACCENT, cn, inputCls, Spinner } from '../ui'
+import { askDocument, deleteDocument, getDocument, listDocuments, uploadDocument, type DocumentDetail, type DocumentRecord } from '../api'
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+function formatDate(value: string) {
+  return new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+}
 
 export default function Docs() {
-  const [list, setList] = useState<Doc[]>(seed)
-  const [sel, setSel] = useState<Doc>(seed[1])
-  const [q, setQ] = useState('')
+  const [items, setItems] = useState<DocumentRecord[]>([])
+  const [selected, setSelected] = useState<DocumentDetail | null>(null)
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState<{ text: string; sources: string[] } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const [asking, setAsking] = useState(false)
   const [drag, setDrag] = useState(false)
-  const [err, setErr] = useState('')
-  const [up, setUp] = useState(false)
-  const [sum, setSum] = useState<'idle' | 'loading' | 'done'>('idle')
-  const [ask, setAsk] = useState('')
-  const [chat, setChat] = useState<{ q: string; a: string; refs: string[] }[]>(docQA)
-  const [thinking, setThinking] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  const take = (files: FileList | null) => {
-    if (!files?.length) return
-    const f = files[0]; const ext = f.name.split('.').pop()?.toLowerCase()
-    if (ext !== 'pdf' && ext !== 'docx') return setErr(`"${f.name}" is not supported. Please upload a PDF or DOCX file.`)
-    setErr(''); setUp(true)
-    setTimeout(() => { const d: Doc = { id: Date.now(), name: f.name, type: ext === 'pdf' ? 'PDF' : 'DOCX', size: `${Math.max(1, Math.round(f.size / 1024))} KB`, pages: 8, date: 'Just now' }; setList((l) => [d, ...l]); setSel(d); setUp(false) }, 900)
+
+  const refresh = async () => {
+    setLoading(true); setError('')
+    try { setItems(await listDocuments()) }
+    catch (err) { setError(err instanceof Error ? err.message : 'Could not load documents.') }
+    finally { setLoading(false) }
   }
-  const shown = list.filter((d) => d.name.toLowerCase().includes(q.toLowerCase()))
-  const send = (e: React.FormEvent) => {
-    e.preventDefault(); if (!ask.trim()) return
-    const qq = ask; setAsk(''); setThinking(true)
-    setTimeout(() => { setChat((c) => [...c, { q: qq, a: 'Based on this document, the relevant clause states that coordinators must submit consolidated reports to the HOD within 7 working days of each activity.', refs: ['p. 3', 'p. 9'] }]); setThinking(false) }, 1000)
+  useEffect(() => { void refresh() }, [])
+
+  const openDocument = async (item: DocumentRecord) => {
+    setError(''); setAnswer(null)
+    try { setSelected(await getDocument(item.id)) }
+    catch (err) { setError(err instanceof Error ? err.message : 'Could not open this document.') }
   }
+
+  const receiveFile = async (file?: File) => {
+    if (!file) return
+    const ext = file.name.split('.').pop()?.toLowerCase()
+    if (!['pdf', 'docx'].includes(ext || '')) { setError('Only PDF and DOCX files are supported.'); return }
+    if (file.size > 15 * 1024 * 1024) { setError('Maximum upload size is 15 MB.'); return }
+    setUploading(true); setError(''); setNotice('')
+    try {
+      const uploaded = await uploadDocument(file)
+      setNotice(`Uploaded and extracted ${uploaded.source_count} source sections from ${uploaded.original_name}.`)
+      await refresh()
+      await openDocument(uploaded)
+    } catch (err) { setError(err instanceof Error ? err.message : 'The document upload failed.') }
+    finally { setUploading(false); if (input.current) input.current.value = '' }
+  }
+
+  const ask = async (text: string) => {
+    if (!selected || !text.trim()) return
+    setAsking(true); setError(''); setAnswer(null)
+    try {
+      const result = await askDocument(selected.id, text.trim())
+      setAnswer({ text: result.answer, sources: result.sources })
+    } catch (err) { setError(err instanceof Error ? err.message : 'Document question failed.') }
+    finally { setAsking(false) }
+  }
+
+  const remove = async () => {
+    if (!selected) return
+    const confirmed = window.confirm(`Delete ${selected.original_name} and its locally extracted text?`)
+    if (!confirmed) return
+    try {
+      await deleteDocument(selected.id)
+      setSelected(null); setAnswer(null); setNotice('Document and extracted text were deleted from local storage.')
+      await refresh()
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not delete document.') }
+  }
+
   return (
     <div className="max-w-[1280px] mx-auto space-y-4">
-      <h1 className="text-3xl font-extrabold text-white">Document Assistant</h1>
-      <div className="grid grid-cols-[1fr_440px] gap-5 items-start">
+      <div><h1 className="text-3xl font-extrabold text-white">Document Assistant</h1><p className="text-white/90 mt-1">Upload local PDF/DOCX files, extract text, then ask questions with document references.</p></div>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {notice && <p role="status" className="rounded-lg border border-[#BDE8D5] bg-[#ECFDF5] text-[#075D43] px-3 py-2 text-sm">{notice}</p>}
+      <div className="grid grid-cols-[320px_1fr] gap-5 items-start">
         <div className="space-y-4">
-          <div onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); take(e.dataTransfer.files) }}
-            onClick={() => input.current?.click()} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && input.current?.click()}
-            className={cn('card border-2 border-dashed p-6 flex items-center gap-5 cursor-pointer transition', drag ? '!border-[#0FB5A6] !bg-[#E6FBF8] scale-[1.01]' : 'border-[#9fdcd5] hover:bg-white')} style={{ borderTop: `4px solid ${ACCENT.docs}` }}>
-            <IconTile n={up ? 'clock' : 'upload'} color={ACCENT.docs} s={52} />
-            <div className="flex-1"><p className="font-bold">{up ? 'Uploading and indexing...' : drag ? 'Drop to upload' : 'Drag and drop a PDF or DOCX here'}</p><p className="text-sm text-[#4d4875]">or click to browse. Files stay on this device.</p></div>
-            {up ? <Spinner s={24} /> : <Button variant="secondary">Browse files</Button>}
-            <input ref={input} type="file" accept=".pdf,.docx" className="hidden" onChange={(e) => take(e.target.files)} />
+          <div onDragOver={(event) => { event.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={(event) => { event.preventDefault(); setDrag(false); void receiveFile(event.dataTransfer.files?.[0]) }}
+            onClick={() => input.current?.click()} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') input.current?.click() }}
+            className={cn('card border-2 border-dashed p-5 flex flex-col items-center text-center gap-3 cursor-pointer transition', drag ? '!border-[#0FB5A6] !bg-[#E6FBF8]' : 'border-[#9fdcd5] hover:bg-white')} style={{ borderTop: `4px solid ${ACCENT.docs}` }}>
+            {uploading ? <Spinner s={30} /> : <IconTile n="upload" color={ACCENT.docs} s={48} />}
+            <div><p className="font-bold">{uploading ? 'Uploading and extracting text…' : drag ? 'Drop the file to upload' : 'Upload a document'}</p><p className="text-sm text-[#5b5680] mt-1">PDF or DOCX · Max 15 MB · Text-based files only</p></div>
+            <Button variant="secondary" disabled={uploading}>Browse files</Button>
+            <input ref={input} type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(event) => void receiveFile(event.target.files?.[0])} />
           </div>
-          {err && <ErrorNote>{err}</ErrorNote>}
-          <div className="relative"><Icon n="search" s={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5b5680]" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search documents" placeholder="Search documents by name..." className="card w-full h-11 pl-10 pr-3 text-sm outline-none placeholder:text-[#6f6a93] focus:ring-2 ring-[#0FB5A6]" /></div>
-          {shown.length === 0 ? <Card><Empty icon="doc" title="No documents found" hint="Try another name or upload a new file." /></Card> : (
-            <div className="grid grid-cols-3 gap-4">
-              {shown.map((d) => (
-                <button key={d.id} onClick={() => { setSel(d); setSum('idle') }} className={cn('card p-4 text-left hover:-translate-y-1 hover:shadow-2xl transition', sel.id === d.id && 'ring-2 ring-[#0FB5A6]')} style={{ borderTop: `4px solid ${ACCENT.docs}` }}>
-                  <div className="flex justify-between"><IconTile n="doc" color={ACCENT.docs} s={38} /><Tag tone={d.type === 'PDF' ? 'red' : 'violet'}>{d.type}</Tag></div>
-                  <p className="font-semibold text-sm mt-3 line-clamp-2 min-h-10">{d.name}</p>
-                  <p className="text-xs text-[#5b5680] mt-1">{d.pages} pages - {d.size} - {d.date}</p>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="space-y-4">
-          <Card accent={ACCENT.docs} className="p-5">
-            <div className="flex justify-between items-start gap-3"><div><p className="text-xs font-bold uppercase text-[#5b5680]">Preview</p><h2 className="font-bold leading-snug">{sel.name}</h2></div>
-              <Button variant="secondary" icon="spark" loading={sum === 'loading'} onClick={() => { setSum('loading'); setTimeout(() => setSum('done'), 1100) }}>Summarize</Button></div>
-            <div className="mt-3 rounded-xl bg-[#F3F1FA] p-4 h-40 overflow-hidden relative">
-              <div className="bg-white rounded-md shadow p-4 h-full text-[11px] text-[#4d4875] leading-relaxed"><p className="font-bold text-[#1E1B3A] text-xs mb-1">Page 1 of {sel.pages}</p>Department of Computer Science & Engineering. This document outlines regulations, responsibilities and timelines for the academic year. Section 1: Scope. Section 2: Attendance and assessment. Section 3: Reporting requirements...</div>
-            </div>
-            {sum === 'done' && <div className="mt-3 rounded-xl bg-[#E3F8F5] border border-[#A8E6DE] p-3 text-sm pop"><p className="font-bold text-[#05645B]">Summary</p><p className="mt-1">Defines attendance (75% minimum), internal assessment weightage (40%), and reporting timelines for the academic year. Key dates are on pages 3 and 12.</p></div>}
+          <Card className="p-3">
+            <div className="flex items-center justify-between px-2 py-1"><h2 className="font-bold">Your documents</h2><Button variant="ghost" icon="refresh" onClick={refresh} loading={loading} /></div>
+            {loading ? <p className="p-3 text-sm text-[#5b5680]">Loading documents…</p> : items.length === 0 ? <Empty icon="doc" title="No documents yet" hint="Upload a PDF or DOCX to begin." /> :
+              <div className="space-y-1 mt-2">{items.map((item) => <button key={item.id} onClick={() => void openDocument(item)} className={cn('w-full rounded-xl p-3 flex gap-3 items-center text-left transition', selected?.id === item.id ? 'bg-[#E6FBF8]' : 'hover:bg-[#F6F3FD')}>
+                <IconTile n="doc" color={ACCENT.docs} s={36} />
+                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold truncate">{item.original_name}</span><span className="block text-xs text-[#5b5680] mt-0.5">{item.extension.toUpperCase()} · {formatSize(item.size_bytes)} · {item.source_count} sections</span></span>
+              </button>)}</div>}
           </Card>
-          <Card accent={ACCENT.chat} className="p-5">
-            <h3 className="font-bold mb-3">Ask this document</h3>
-            <div className="space-y-3 max-h-56 overflow-y-auto scroll-thin">
-              {chat.map((c, i) => (
-                <div key={i} className="space-y-2">
-                  <p className="ml-10 rounded-xl bg-[#EADFFF] text-[#2a1060] px-3 py-2 text-sm font-medium">{c.q}</p>
-                  <div className="mr-6 rounded-xl bg-[#F3F1FA] px-3 py-2 text-sm">{c.a}<div className="flex gap-1.5 mt-2">{c.refs.map((r) => <Tag key={r} tone="green">{r}</Tag>)}</div></div>
-                </div>
-              ))}
-              {thinking && <div className="flex items-center gap-2 text-sm text-[#4d4875]"><Spinner />Searching the document...</div>}
-            </div>
-            <form onSubmit={send} className="flex gap-2 mt-3"><input value={ask} onChange={(e) => setAsk(e.target.value)} aria-label="Ask this document" placeholder="Ask about this document..." className="flex-1 h-10 rounded-[10px] border border-[#CFC8E8] px-3 text-sm outline-none focus:border-[#7B2FF7] placeholder:text-[#6f6a93]" /><Button aria-label="Send" icon="send" /></form>
-          </Card>
+          <Card className="p-4 text-xs text-[#5b5680] leading-relaxed">Files are stored on this computer under backend/data/documents. OCR for scanned PDFs is not enabled. AI questions require the local backend AI key. The assistant cites only source sections extracted from the uploaded file.</Card>
         </div>
+        <Card accent={ACCENT.docs} className="p-6 min-h-[430px]">
+          {!selected ? <Empty icon="doc" title="Select a document" hint="Select an existing file or upload one to preview extracted text and ask questions." /> : <>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0"><p className="text-xs uppercase font-bold text-[#5b5680]">Document preview</p><h2 className="text-xl font-bold break-words mt-1">{selected.original_name}</h2><p className="text-xs text-[#5b5680] mt-1">{formatSize(selected.size_bytes)} · {selected.source_count} source sections · Uploaded {formatDate(selected.created_at)}</p></div>
+              <div className="flex items-center gap-2"><Tag tone={selected.extension === 'pdf' ? 'red' : 'violet'}>{selected.extension.toUpperCase()}</Tag><Button variant="danger" icon="trash" onClick={remove}>Delete</Button></div>
+            </div>
+            <div className="mt-4 space-y-3">
+              {selected.preview.map((source) => <div key={source.reference} className="rounded-xl bg-[#F3F1FA] border border-[#ECE8F7] p-4"><p className="text-xs font-bold text-[#4A15B0]">{source.reference}</p><p className="text-sm whitespace-pre-wrap mt-2">{source.text}</p></div>)}
+            </div>
+            <hr className="my-5 border-[#ECE8F7]" />
+            <h3 className="font-bold mb-2">Ask this document</h3>
+            <form onSubmit={(event) => { event.preventDefault(); void ask(question) }} className="flex gap-2"><input className={cn(inputCls, 'flex-1')} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about a rule, deadline, process or section…" /><Button type="submit" icon="send" loading={asking}>Ask</Button></form>
+            {answer && <div className="mt-4 rounded-xl border border-[#B7A3E5] bg-[#F5F0FF] p-4"><p className="text-xs font-bold uppercase tracking-wide text-[#4A15B0]">AI answer · verify against the source</p><p className="text-sm mt-2 whitespace-pre-wrap">{answer.text}</p>{answer.sources.length > 0 && <div className="flex gap-2 flex-wrap mt-3">{answer.sources.map((source) => <Tag key={source} tone="green">{source}</Tag>)}</div>}</div>}
+          </>}
+        </Card>
       </div>
     </div>
   )

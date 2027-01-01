@@ -2,12 +2,13 @@ import { ReactNode, useState } from 'react'
 import { Icon, cn, Backdrop, Tag } from './ui'
 import { Profile, initials } from './data'
 
-export type Page = 'dashboard' | 'email' | 'docs' | 'tasks' | 'chat' | 'settings' | 'profile'
+export type Page = 'dashboard' | 'email' | 'docs' | 'tasks' | 'calendar' | 'chat' | 'settings' | 'profile'
 const nav: { id: Page; label: string; icon: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'home' },
   { id: 'email', label: 'Email', icon: 'mail' },
   { id: 'docs', label: 'Documents', icon: 'doc' },
   { id: 'tasks', label: 'Tasks', icon: 'check' },
+  { id: 'calendar', label: 'Calendar', icon: 'cal' },
   { id: 'chat', label: 'AI Chat', icon: 'chat' },
   { id: 'settings', label: 'Privacy & Settings', icon: 'shield' },
 ]
