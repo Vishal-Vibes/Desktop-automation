@@ -178,7 +178,7 @@ export default function Email() {
                   {suggestion.description && <p className="text-sm text-[#4d4875] mt-1">{suggestion.description}</p>}
                   <blockquote className="mt-2 pl-3 border-l-2 border-[#7B2FF7] text-xs text-[#5b5680]">“{suggestion.evidence}”</blockquote>
                   {suggestion.due_at && <p className="text-xs mt-2">Explicit deadline: {suggestion.due_at}</p>}
-                  {suggestion.status === 'pending' && <div className="flex gap-2 mt-3"><Button size="sm" onClick={() => reviewSuggestion(suggestion, true)}>Add task</Button><Button size="sm" variant="secondary" onClick={() => reviewSuggestion(suggestion, false)}>Dismiss</Button></div>}
+                  {suggestion.status === 'pending' && <div className="flex gap-2 mt-3"><Button onClick={() => reviewSuggestion(suggestion, true)}>Add task</Button><Button variant="secondary" onClick={() => reviewSuggestion(suggestion, false)}>Dismiss</Button></div>}
                 </div>
               ))}</div>
             </section>}
