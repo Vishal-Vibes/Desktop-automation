@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import hashlib
+import io
+import json
 import os
 import sqlite3
+import zipfile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
@@ -16,6 +20,9 @@ from dotenv import load_dotenv
 APP_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(APP_DIR / ".env")
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(APP_DIR / "data" / "faculty_assistant.sqlite3")))
+DOCUMENT_DIR = Path(os.getenv("DOCUMENT_DIR", str(DB_PATH.parent / "documents")))
+MAX_DOCUMENT_BYTES = 15 * 1024 * 1024
+MAX_DOCUMENT_TEXT_CHARS = 2_000_000
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:8443,http://127.0.0.1:8443,http://localhost:5173,http://127.0.0.1:5173").split(",") if x.strip()]
 
 app = FastAPI(title="Faculty Desktop Assistant API", version="0.2.0")
@@ -45,6 +52,18 @@ def init_db() -> None:
     with closing(connect()) as db:
         db.executescript("""
         PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS documents (
+            id TEXT PRIMARY KEY,
+            original_name TEXT NOT NULL,
+            stored_path TEXT NOT NULL,
+            extension TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL UNIQUE,
+            source_count INTEGER NOT NULL DEFAULT 0,
+            sources_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_documents_created_at ON documents(created_at);
         CREATE TABLE IF NOT EXISTS emails (
             id TEXT PRIMARY KEY,
             provider TEXT NOT NULL DEFAULT 'local',
@@ -186,6 +205,10 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=6000)
 
 
+class DocumentQuestion(BaseModel):
+    question: str = Field(min_length=3, max_length=3000)
+
+
 @app.get("/")
 def home() -> dict:
     return {"name": "Faculty Desktop Assistant API", "version": "0.2.0", "docs": "/docs"}
@@ -196,6 +219,156 @@ def health() -> dict:
     with closing(connect()) as db:
         db.execute("SELECT 1").fetchone()
     return {"success": True, "data": {"status": "ok", "database": "connected", "time": now_iso()}}
+
+
+
+def _extract_document(filename: str, content: bytes) -> tuple[str, list[dict]]:
+    extension = Path(filename).suffix.lower()
+    sources: list[dict] = []
+    if extension == ".pdf":
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(status_code=415, detail="The uploaded file does not contain a valid PDF header.")
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(content), strict=False)
+            if reader.is_encrypted:
+                raise HTTPException(status_code=422, detail="Password-protected PDFs are not supported. Upload an unlocked copy.")
+            if len(reader.pages) > 500:
+                raise HTTPException(status_code=413, detail="PDF exceeds the 500-page processing limit.")
+            for index, page in enumerate(reader.pages, start=1):
+                text = (page.extract_text() or "").strip()
+                if text:
+                    sources.append({"reference": f"Page {index}", "page": index, "text": text})
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="The PDF could not be parsed. Check that it is a valid, non-corrupt PDF.") from exc
+    elif extension == ".docx":
+        if not zipfile.is_zipfile(io.BytesIO(content)):
+            raise HTTPException(status_code=415, detail="The uploaded file does not contain a valid DOCX package.")
+        try:
+            with zipfile.ZipFile(io.BytesIO(content)) as archive:
+                if "[Content_Types].xml" not in archive.namelist() or "word/document.xml" not in archive.namelist():
+                    raise HTTPException(status_code=415, detail="Only standard DOCX documents are supported.")
+                if sum(item.file_size for item in archive.infolist()) > 50 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="The DOCX expands beyond the 50 MB processing limit.")
+            from docx import Document
+            document = Document(io.BytesIO(content))
+            paragraphs = [paragraph.text.strip() for paragraph in document.paragraphs if paragraph.text.strip()]
+            for table in document.tables:
+                for row in table.rows:
+                    cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+                    if cells:
+                        paragraphs.append(" | ".join(cells))
+            for start in range(0, len(paragraphs), 20):
+                chunk = paragraphs[start:start + 20]
+                sources.append({
+                    "reference": f"Paragraphs {start + 1}-{start + len(chunk)}",
+                    "page": None,
+                    "text": "\n".join(chunk),
+                })
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="The DOCX could not be parsed. Check that it is valid and not corrupted.") from exc
+    else:
+        raise HTTPException(status_code=415, detail="Only PDF and DOCX files are supported.")
+
+    extracted_length = sum(len(source["text"]) for source in sources)
+    if extracted_length > MAX_DOCUMENT_TEXT_CHARS:
+        raise HTTPException(status_code=413, detail="Extracted document text exceeds the 2 million character processing limit.")
+    if not sources:
+        raise HTTPException(status_code=422, detail="No selectable text was found. Scanned/image-only PDFs require OCR, which is not enabled in this build.")
+    return extension[1:], sources
+
+
+@app.get("/api/v1/documents")
+def list_documents() -> dict:
+    with closing(connect()) as db:
+        rows = db.execute(
+            "SELECT id, original_name, extension, size_bytes, source_count, created_at FROM documents ORDER BY created_at DESC"
+        ).fetchall()
+    return {"success": True, "data": {"items": [row_dict(row) for row in rows]}}
+
+
+@app.post("/api/v1/documents/upload", status_code=201)
+async def upload_document(file: UploadFile = File(...)) -> dict:
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="A filename is required.")
+    raw = await file.read(MAX_DOCUMENT_BYTES + 1)
+    await file.close()
+    if not raw:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+    if len(raw) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=413, detail="The maximum upload size is 15 MB.")
+    extension, sources = _extract_document(file.filename, raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    document_id, stamp = str(uuid4()), now_iso()
+    DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
+    stored_path = DOCUMENT_DIR / f"{document_id}.{extension}"
+    stored_path.write_bytes(raw)
+    try:
+        with closing(connect()) as db:
+            db.execute(
+                """INSERT INTO documents (id, original_name, stored_path, extension, size_bytes, sha256, source_count, sources_json, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (document_id, Path(file.filename).name[:255], str(stored_path), extension, len(raw), digest, len(sources), json.dumps(sources, ensure_ascii=False), stamp),
+            )
+            audit(db, "document.uploaded", "document", document_id, f"extension={extension}; bytes={len(raw)}")
+            db.commit()
+            row = db.execute(
+                "SELECT id, original_name, extension, size_bytes, source_count, created_at FROM documents WHERE id = ?",
+                (document_id,),
+            ).fetchone()
+    except sqlite3.IntegrityError as exc:
+        stored_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=409, detail="This exact document has already been uploaded.") from exc
+    except Exception:
+        stored_path.unlink(missing_ok=True)
+        raise
+    return {"success": True, "data": row_dict(row)}
+
+
+@app.get("/api/v1/documents/{document_id}")
+def get_document(document_id: str) -> dict:
+    with closing(connect()) as db:
+        row = db.execute(
+            "SELECT id, original_name, extension, size_bytes, source_count, sources_json, created_at FROM documents WHERE id = ?",
+            (document_id,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    result = row_dict(row)
+    sources = json.loads(result.pop("sources_json"))
+    result["preview"] = [{"reference": item["reference"], "text": item["text"][:700]} for item in sources[:2]]
+    return {"success": True, "data": result}
+
+
+@app.post("/api/v1/documents/{document_id}/ask")
+def ask_document(document_id: str, payload: DocumentQuestion) -> dict:
+    with closing(connect()) as db:
+        row = db.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    try:
+        from app.services.ai import answer_document_question
+        result = answer_document_question(payload.question, json.loads(row["sources_json"]))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"success": True, "data": result}
+
+
+@app.delete("/api/v1/documents/{document_id}")
+def delete_document(document_id: str) -> dict:
+    with closing(connect()) as db:
+        row = db.execute("SELECT stored_path FROM documents WHERE id = ?", (document_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        db.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+        audit(db, "document.deleted", "document", document_id, "Local source file and extracted text deleted.")
+        db.commit()
+    Path(row["stored_path"]).unlink(missing_ok=True)
+    return {"success": True, "data": {"id": document_id, "deleted": True}}
 
 
 @app.get("/api/v1/emails")
