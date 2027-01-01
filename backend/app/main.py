@@ -387,13 +387,13 @@ def update_task(task_id: str, payload: TaskPatch) -> dict:
 
 @app.get("/api/v1/integrations/gmail/status")
 def gmail_status() -> dict:
-    from integrations.gmail import gmail_connection_status
+    from app.integrations.gmail import gmail_connection_status
     return {"success": True, "data": gmail_connection_status()}
 
 
 @app.post("/api/v1/integrations/gmail/connect")
 def gmail_connect() -> dict:
-    from integrations.gmail import connect_gmail
+    from app.integrations.gmail import connect_gmail
     try:
         account = connect_gmail()
     except Exception as exc:
@@ -406,7 +406,7 @@ def gmail_connect() -> dict:
 
 @app.post("/api/v1/integrations/gmail/sync")
 def gmail_sync(max_results: int = Query(default=50, ge=1, le=100)) -> dict:
-    from integrations.gmail import fetch_recent_messages
+    from app.integrations.gmail import fetch_recent_messages
     run_id, started = str(uuid4()), now_iso()
     with closing(connect()) as db:
         db.execute("INSERT INTO sync_runs (id, provider, status, started_at) VALUES (?, 'gmail', 'running', ?)", (run_id, started))
