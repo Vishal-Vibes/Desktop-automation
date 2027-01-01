@@ -3,10 +3,43 @@ from fastapi.testclient import TestClient
 from app import main as api
 
 
+def authenticated_client():
+    client = TestClient(api.app)
+    response = client.post("/api/v1/auth/setup", json={"password": "test-owner-password-2027"})
+    assert response.status_code == 201
+    client.headers.update({"Authorization": f"Bearer {response.json()['data']['access_token']}"})
+    return client
+
+
+def test_local_auth_setup_login_and_logout(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "DB_PATH", tmp_path / "auth.sqlite3")
+    api.init_db()
+    client = TestClient(api.app)
+
+    assert client.get("/api/v1/auth/status").json()["data"]["configured"] is False
+    assert client.get("/api/v1/tasks").status_code == 401
+    assert client.get("/api/v1/health").status_code == 200
+
+    setup = client.post("/api/v1/auth/setup", json={"password": "owner-password-2027-secure"})
+    assert setup.status_code == 201
+    assert setup.json()["data"]["token_type"] == "bearer"
+    assert client.post("/api/v1/auth/setup", json={"password": "another-owner-password"}).status_code == 409
+
+    client.headers.update({"Authorization": f"Bearer {setup.json()['data']['access_token']}"})
+    assert client.get("/api/v1/tasks").status_code == 200
+    assert client.post("/api/v1/auth/logout").status_code == 200
+    assert client.get("/api/v1/tasks").status_code == 401
+
+    login = client.post("/api/v1/auth/login", json={"password": "owner-password-2027-secure"})
+    assert login.status_code == 200
+    client.headers.update({"Authorization": f"Bearer {login.json()['data']['access_token']}"})
+    assert client.get("/api/v1/tasks").status_code == 200
+
+
 def test_health_and_task_persistence(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DB_PATH", tmp_path / "test.sqlite3")
     api.init_db()
-    client = TestClient(api.app)
+    client = authenticated_client()
     health = client.get("/api/v1/health")
     assert health.status_code == 200
     assert health.json()["data"]["database"] == "connected"
@@ -36,7 +69,7 @@ def test_email_analysis_creates_reviewable_suggestions_not_tasks(tmp_path, monke
             "evidence": "Please submit the report.",
         }],
     })
-    client = TestClient(api.app)
+    client = authenticated_client()
     email = client.post("/api/v1/emails", json={
         "sender": "Dean <dean@example.edu>",
         "subject": "Department report",
@@ -73,7 +106,7 @@ def test_analysis_discards_unsubstantiated_task_evidence(tmp_path, monkeypatch):
             "evidence": "This sentence is not in the email.",
         }],
     })
-    client = TestClient(api.app)
+    client = authenticated_client()
     email = client.post("/api/v1/emails", json={
         "sender": "Dean",
         "subject": "Notice",
@@ -88,7 +121,7 @@ def test_analysis_discards_unsubstantiated_task_evidence(tmp_path, monkeypatch):
 def test_rejecting_calendar_proposal_never_creates_provider_event(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DB_PATH", tmp_path / "calendar.sqlite3")
     api.init_db()
-    client = TestClient(api.app)
+    client = authenticated_client()
     proposal = client.post("/api/v1/calendar/proposals", json={
         "title": "Faculty meeting",
         "start_at": "2027-01-05T10:00:00+05:30",
@@ -105,7 +138,7 @@ def test_rejecting_calendar_proposal_never_creates_provider_event(tmp_path, monk
 def test_calendar_proposal_validates_time_order(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DB_PATH", tmp_path / "invalid-calendar.sqlite3")
     api.init_db()
-    client = TestClient(api.app)
+    client = authenticated_client()
     response = client.post("/api/v1/calendar/proposals", json={
         "title": "Invalid interval",
         "start_at": "2027-01-05T11:00:00+05:30",
@@ -124,7 +157,7 @@ def test_calendar_event_is_created_only_after_approval(tmp_path, monkeypatch):
         "create_calendar_event",
         lambda summary, description, start, end: calls.append((summary, start, end)) or {"id": "google-event-123"},
     )
-    client = TestClient(api.app)
+    client = authenticated_client()
     proposal = client.post("/api/v1/calendar/proposals", json={
         "title": "Faculty review",
         "description": "Review academic progress",
@@ -159,7 +192,7 @@ def test_docx_upload_search_delete_and_duplicate_protection(tmp_path, monkeypatc
     document.save(buffer)
     content = buffer.getvalue()
 
-    client = TestClient(api.app)
+    client = authenticated_client()
     uploaded = client.post(
         "/api/v1/documents/upload",
         files={"file": ("attendance-policy.docx", content, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
@@ -199,7 +232,7 @@ def test_document_upload_rejects_unsupported_and_fake_pdf(tmp_path, monkeypatch)
     monkeypatch.setattr(api, "DB_PATH", tmp_path / "invalid-documents.sqlite3")
     monkeypatch.setattr(api, "DOCUMENT_DIR", tmp_path / "documents")
     api.init_db()
-    client = TestClient(api.app)
+    client = authenticated_client()
 
     unsupported = client.post("/api/v1/documents/upload", files={"file": ("notes.txt", b"not supported", "text/plain")})
     assert unsupported.status_code == 415
