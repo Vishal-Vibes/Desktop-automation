@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -329,7 +329,7 @@ def auth_login(payload: PasswordRequest) -> dict:
 
 
 @app.post("/api/v1/auth/logout")
-def auth_logout(request) -> dict:
+def auth_logout(request: Request) -> dict:
     authorization = request.headers.get("Authorization", "")
     _, _, token = authorization.partition(" ")
     with closing(connect()) as db:
