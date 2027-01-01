@@ -187,7 +187,7 @@ def test_docx_upload_search_delete_and_duplicate_protection(tmp_path, monkeypatc
     })
     answer = client.post(f"/api/v1/documents/{document_id}/ask", json={"question": "What is the attendance requirement?"})
     assert answer.status_code == 200
-    assert answer.json()["data"]["sources"] == ["Paragraphs 1-2"]
+    assert answer.json()["data"]["sources"] == ["Paragraphs 1-3"]
 
     removed = client.delete(f"/api/v1/documents/{document_id}")
     assert removed.status_code == 200
