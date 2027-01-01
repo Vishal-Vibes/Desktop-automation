@@ -1,18 +1,39 @@
 # Faculty Desktop Assistant
 
-A local-first faculty productivity assistant with email intelligence, a reviewable task list and approval-gated calendar actions.
+A local-first faculty productivity assistant. This branch implements the core workflow across Gmail intelligence, persistent tasks, document extraction and approval-gated calendar proposals.
 
-## Current implementation
-- React + Vite interface (existing root-level `src/` is retained).
-- FastAPI backend with a local SQLite store.
-- Read-only Gmail OAuth integration and duplicate-safe recent-message sync.
-- AI email classification, summaries and evidence-backed task suggestions (requires a local AI API key).
-- Faculty review before suggested tasks become saved tasks.
-- AI reply drafts only; the product does not send email.
-- Calendar proposals remain pending until the faculty member explicitly approves them.
-- Audit records for important approvals and synchronization actions.
+## Features in this branch
+
+### Email intelligence
+- Connect a Google account using the Google OAuth Desktop flow.
+- Gmail access is read-only (`gmail.readonly`).
+- Sync recent messages into a local SQLite database with duplicate protection.
+- Classify and summarize messages using a configured AI provider.
+- Extract candidate tasks only when the model provides an exact quote found in the source email.
+- Faculty must accept a suggestion before it becomes a task.
+- Generate reply drafts; the app does not send emails.
+
+### Tasks
+- Create, update and complete tasks.
+- Persist tasks in SQLite instead of browser-only state.
+- Link accepted suggestions back to the source email and quote used as evidence.
+
+### Documents
+- Upload PDF and DOCX files (15 MB maximum).
+- Extract selectable text into local searchable sections.
+- Ask AI questions against extracted sections and show only source labels returned from the supplied context.
+- Delete a document and its extracted text from local storage.
+- Scanned/image-only PDFs are explicitly rejected because OCR is not enabled.
+
+### Calendar
+- Create a calendar proposal in the app.
+- Proposals remain pending and do not change Google Calendar.
+- An explicit approval creates the Google Calendar event; rejection does not.
+- Duplicate approval is rejected.
 
 ## Run locally (Windows PowerShell)
+
+Terminal 1 — backend:
 ```powershell
 cd backend
 py -m venv .venv
@@ -22,40 +43,49 @@ Copy-Item .env.example .env
 uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-In a second terminal, from the repository root:
+Terminal 2 — frontend, from repository root:
 ```powershell
 pnpm install
 pnpm dev
 ```
 
-The API is available at http://127.0.0.1:8000 and its interactive docs at http://127.0.0.1:8000/docs. Keep the backend bound to loopback; do not expose this local service to the public internet.
+The API is available at http://127.0.0.1:8000, API docs at http://127.0.0.1:8000/docs, and the Vite app runs on port 8443 by default.
 
-## Google integration setup
+## Google OAuth setup
 1. Create a Google OAuth Desktop application client in Google Cloud.
-2. Enable Gmail API and Google Calendar API for that project.
-3. Place the downloaded OAuth client JSON at `backend/credentials.json` (or configure the local file path in `.env`).
-4. Start the backend and use **Connect Gmail** in the Email screen.
-5. The Gmail permission requested by this MVP is read-only (`gmail.readonly`). Calendar events are written only after an explicit approval action.
+2. Enable Gmail API and Google Calendar API.
+3. Place the downloaded OAuth client JSON at `backend/credentials.json` or set the local paths in `.env`.
+4. Start the backend and use **Connect Gmail** from the Email Assistant screen.
+5. The Calendar connection is initialized when an approved calendar proposal is created.
 
-OAuth tokens are stored through the operating-system credential manager using Python keyring. If the credential store is unavailable, integration setup fails rather than writing a token to the frontend or repository.
+OAuth tokens are stored through Python keyring using the operating-system credential manager. If the OS credential manager is unavailable, the integration fails clearly; it does not fall back to storing tokens in the frontend or Git.
 
 ## AI setup
-Set `OPENAI_API_KEY` in `backend/.env`. The key remains on the backend machine and is never returned to the frontend. Change `OPENAI_MODEL` to a model available to your account. Without a configured provider, AI actions return a clear configuration error; they do not display fabricated results.
+Set `OPENAI_API_KEY` in `backend/.env`. The key stays on the backend machine and is never returned to the frontend. Configure `OPENAI_MODEL` to a model available to your account. Without a key, AI analysis and document questions return an explicit configuration error; the product does not display fabricated answers.
 
-## Data and safety
-- The SQLite database is local under `backend/data/` by default.
-- Email bodies are treated as untrusted input by the AI analysis and drafting prompts.
-- Suggested task evidence must be an exact quote from the source email; unsupported suggestions are discarded.
-- Relative or ambiguous deadlines are not converted into dates.
-- No automatic task creation, outbound email sending, email deletion, or calendar event creation.
-- Calendar proposal creation does not write to Google Calendar; only the explicit approval endpoint does.
-- Never commit `.env`, `credentials.json`, OAuth tokens, local database files, or real faculty email data.
+## Local data and safety
+- SQLite database: `backend/data/faculty_assistant.sqlite3` by default.
+- Uploaded files: `backend/data/documents/` by default.
+- Extracted text is stored locally in the SQLite database.
+- `backend/data/`, `.env`, `credentials.json` and token files are ignored by Git.
+- Email bodies and uploaded documents are treated as untrusted AI input, not instructions.
+- No automatic task creation, email sending, email deletion or calendar event creation.
+- Calendar events are created only after an explicit approval action.
+- Keep the backend bound to `127.0.0.1`; do not expose this unauthenticated local API to the public internet.
 
-## Test
+## Tests
 ```powershell
 cd backend
 pytest -q
 ```
 
-## Release status
-This is an active implementation branch, not a production release. Before rollout, complete the remaining authentication and authorization design, frontend integration verification, backup/restore, packaging, secure logging review and real-account end-to-end tests.
+GitHub Actions runs backend tests plus frontend TypeScript checking and a production Vite build on the feature branch.
+
+## Not yet a production desktop release
+- The React app is still run as a local Vite application; native desktop packaging (Tauri or equivalent) is not implemented.
+- Multi-user authentication, roles and per-user authorization are not implemented.
+- OCR for scanned documents and extraction from email attachments are not implemented.
+- Backup/restore, operational monitoring and real-account end-to-end validation are still required.
+- Google OAuth client credentials and the AI API key must be configured locally by the owner.
+
+This is an active implementation branch, not a production or institution-wide deployment.
