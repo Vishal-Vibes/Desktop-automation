@@ -243,7 +243,7 @@ def analyze_email(email_id: str) -> dict:
     if email is None:
         raise HTTPException(status_code=404, detail="Email not found.")
     try:
-        from services.ai import analyze_email_content
+        from app.services.ai import analyze_email_content
         analysis = analyze_email_content(dict(email))
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -324,7 +324,7 @@ def draft_reply(email_id: str, payload: DraftRequest) -> dict:
     if email is None:
         raise HTTPException(status_code=404, detail="Email not found.")
     try:
-        from services.ai import draft_email_reply
+        from app.services.ai import draft_email_reply
         draft = draft_email_reply(dict(email), payload.tone, payload.instructions)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -334,7 +334,7 @@ def draft_reply(email_id: str, payload: DraftRequest) -> dict:
 @app.post("/api/v1/assistant/chat")
 def assistant_chat(payload: ChatRequest) -> dict:
     try:
-        from services.ai import chat
+        from app.services.ai import chat
         answer = chat(payload.message)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -396,8 +396,8 @@ def gmail_connect() -> dict:
     from integrations.gmail import connect_gmail
     try:
         account = connect_gmail()
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Gmail OAuth could not be completed. Verify the local OAuth client configuration and OS credential manager.") from exc
     with closing(connect()) as db:
         audit(db, "gmail.connected", "integration", "gmail", "Read-only Gmail scope.")
         db.commit()
@@ -427,11 +427,11 @@ def gmail_sync(max_results: int = Query(default=50, ge=1, le=100)) -> dict:
             audit(db, "gmail.synced", "sync_run", run_id, f"fetched={len(messages)} inserted={inserted}")
             db.commit()
         return {"success": True, "data": {"run_id": run_id, "fetched": len(messages), "inserted": inserted, "duplicates_skipped": len(messages) - inserted}}
-    except RuntimeError as exc:
+    except Exception as exc:
         with closing(connect()) as db:
             db.execute("UPDATE sync_runs SET status = 'failed', finished_at = ?, error_code = 'GMAIL_SYNC_FAILED' WHERE id = ?", (now_iso(), run_id))
             db.commit()
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail="Gmail sync failed. Check the Gmail connection, API access and network, then retry.") from exc
 
 
 @app.get("/api/v1/calendar/proposals")
