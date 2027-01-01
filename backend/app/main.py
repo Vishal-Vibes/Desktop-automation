@@ -4,17 +4,20 @@ import hashlib
 import io
 import json
 import os
+import secrets
 import sqlite3
 import zipfile
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from argon2 import PasswordHasher
 from dotenv import load_dotenv
 
 APP_DIR = Path(__file__).resolve().parent.parent
@@ -27,6 +30,7 @@ if not DOCUMENT_DIR.is_absolute():
     DOCUMENT_DIR = (APP_DIR / DOCUMENT_DIR).resolve()
 MAX_DOCUMENT_BYTES = 15 * 1024 * 1024
 MAX_DOCUMENT_TEXT_CHARS = 2_000_000
+password_hasher = PasswordHasher()
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:8443,http://127.0.0.1:8443,http://localhost:5173,http://127.0.0.1:5173").split(",") if x.strip()]
 
 app = FastAPI(title="Faculty Desktop Assistant API", version="0.2.0")
@@ -35,7 +39,7 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -56,6 +60,19 @@ def init_db() -> None:
     with closing(connect()) as db:
         db.executescript("""
         PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS auth_users (
+            id TEXT PRIMARY KEY,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at);
         CREATE TABLE IF NOT EXISTS documents (
             id TEXT PRIMARY KEY,
             original_name TEXT NOT NULL,
@@ -165,6 +182,11 @@ def audit(db: sqlite3.Connection, action: str, entity_type: str, entity_id: str 
     )
 
 
+
+class PasswordRequest(BaseModel):
+    password: str = Field(min_length=12, max_length=128)
+
+
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=240)
     description: str = Field(default="", max_length=5000)
@@ -213,9 +235,108 @@ class DocumentQuestion(BaseModel):
     question: str = Field(min_length=3, max_length=3000)
 
 
+
+PUBLIC_PATHS = {
+    "/", "/api/v1/health", "/api/v1/auth/status",
+    "/api/v1/auth/setup", "/api/v1/auth/login",
+    "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json",
+}
+
+
+def _token_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _issue_session(db: sqlite3.Connection, user_id: str) -> tuple[str, str]:
+    token = secrets.token_urlsafe(32)
+    stamp = now_iso()
+    expires = (datetime.now(timezone.utc) + timedelta(hours=12)).isoformat()
+    db.execute(
+        "INSERT INTO auth_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+        (_token_digest(token), user_id, expires, stamp),
+    )
+    return token, expires
+
+
+@app.middleware("http")
+async def require_local_session(request, call_next):
+    path = request.url.path
+    if request.method == "OPTIONS" or path in PUBLIC_PATHS:
+        return await call_next(request)
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return JSONResponse(status_code=401, content={"detail": "Sign in to use the Faculty Desktop Assistant."})
+    with closing(connect()) as db:
+        session = db.execute(
+            "SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?",
+            (_token_digest(token.strip()), now_iso()),
+        ).fetchone()
+    if session is None:
+        return JSONResponse(status_code=401, content={"detail": "Your local session has expired or was signed out. Please sign in again."})
+    request.state.user_id = session["user_id"]
+    return await call_next(request)
+
+
 @app.get("/")
 def home() -> dict:
     return {"name": "Faculty Desktop Assistant API", "version": "0.2.0", "docs": "/docs"}
+
+
+
+@app.get("/api/v1/auth/status")
+def auth_status() -> dict:
+    with closing(connect()) as db:
+        configured = db.execute("SELECT 1 FROM auth_users WHERE id = 'local-owner'").fetchone() is not None
+    return {"success": True, "data": {"configured": configured, "mode": "single_local_owner"}}
+
+
+@app.post("/api/v1/auth/setup", status_code=201)
+def auth_setup(payload: PasswordRequest) -> dict:
+    stamp = now_iso()
+    password_hash = password_hasher.hash(payload.password)
+    with closing(connect()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        exists = db.execute("SELECT 1 FROM auth_users WHERE id = 'local-owner'").fetchone()
+        if exists:
+            raise HTTPException(status_code=409, detail="The local owner account is already configured. Sign in instead.")
+        db.execute(
+            "INSERT INTO auth_users (id, password_hash, created_at, updated_at) VALUES ('local-owner', ?, ?, ?)",
+            (password_hash, stamp, stamp),
+        )
+        token, expires = _issue_session(db, "local-owner")
+        audit(db, "auth.initial_setup", "auth_user", "local-owner", "Local owner account initialized.")
+        db.commit()
+    return {"success": True, "data": {"access_token": token, "token_type": "bearer", "expires_at": expires}}
+
+
+@app.post("/api/v1/auth/login")
+def auth_login(payload: PasswordRequest) -> dict:
+    with closing(connect()) as db:
+        user = db.execute("SELECT id, password_hash FROM auth_users WHERE id = 'local-owner'").fetchone()
+        if user is None:
+            raise HTTPException(status_code=409, detail="No local owner account exists yet. Complete first-run password setup.")
+        try:
+            valid = password_hasher.verify(user["password_hash"], payload.password)
+        except Exception:
+            valid = False
+        if not valid:
+            raise HTTPException(status_code=401, detail="Password was not accepted.")
+        token, expires = _issue_session(db, user["id"])
+        audit(db, "auth.login", "auth_user", user["id"], "Local owner signed in.")
+        db.commit()
+    return {"success": True, "data": {"access_token": token, "token_type": "bearer", "expires_at": expires}}
+
+
+@app.post("/api/v1/auth/logout")
+def auth_logout(request) -> dict:
+    authorization = request.headers.get("Authorization", "")
+    _, _, token = authorization.partition(" ")
+    with closing(connect()) as db:
+        db.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (_token_digest(token.strip()),))
+        audit(db, "auth.logout", "auth_user", request.state.user_id, "Local owner signed out.")
+        db.commit()
+    return {"success": True, "data": {"signed_out": True}}
 
 
 @app.get("/api/v1/health")
