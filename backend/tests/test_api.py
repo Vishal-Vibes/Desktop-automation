@@ -1,11 +1,6 @@
 from fastapi.testclient import TestClient
 
-import main as api_main
 from app import main as api
-
-
-def setup_function():
-    api.init_db()
 
 
 def test_health_and_task_persistence(tmp_path, monkeypatch):
@@ -28,7 +23,7 @@ def test_health_and_task_persistence(tmp_path, monkeypatch):
 def test_email_analysis_creates_reviewable_suggestions_not_tasks(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DB_PATH", tmp_path / "analysis.sqlite3")
     api.init_db()
-    from services import ai
+    from app.services import ai
     monkeypatch.setattr(ai, "analyze_email_content", lambda email: {
         "category": "action_required",
         "priority": "high",
@@ -62,7 +57,35 @@ def test_email_analysis_creates_reviewable_suggestions_not_tasks(tmp_path, monke
     assert client.post(f"/api/v1/suggestions/{suggestion['id']}/accept").status_code == 409
 
 
-def test_rejecting_calendar_proposal_never_calls_provider(tmp_path, monkeypatch):
+def test_analysis_discards_unsubstantiated_task_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "DB_PATH", tmp_path / "evidence.sqlite3")
+    api.init_db()
+    from app.services import ai
+    monkeypatch.setattr(ai, "analyze_email_content", lambda email: {
+        "category": "action_required",
+        "priority": "medium",
+        "summary": "A message without a supported task quote.",
+        "suggested_tasks": [{
+            "title": "Invented task",
+            "description": "",
+            "due_at": "2027-01-20",
+            "priority": "medium",
+            "evidence": "This sentence is not in the email.",
+        }],
+    })
+    client = TestClient(api.app)
+    email = client.post("/api/v1/emails", json={
+        "sender": "Dean",
+        "subject": "Notice",
+        "body_text": "Please read the notice.",
+    })
+    email_id = email.json()["data"]["id"]
+    result = client.post(f"/api/v1/emails/{email_id}/analyze")
+    assert result.status_code == 200
+    assert result.json()["data"]["suggested_tasks"] == []
+
+
+def test_rejecting_calendar_proposal_never_creates_provider_event(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DB_PATH", tmp_path / "calendar.sqlite3")
     api.init_db()
     client = TestClient(api.app)
