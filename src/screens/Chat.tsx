@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Card, Icon, IconTile, Spinner, ACCENT, cn, ErrorNote } from '../ui'
+import { Button, Card, Icon, IconTile, Spinner, ACCENT, ErrorNote } from '../ui'
 import { askAssistant } from '../api'
 
 type Msg = { role: 'user' | 'ai'; text: string }
