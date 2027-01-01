@@ -1,3 +1,6 @@
+let apiToken: string | null = null
+export const setApiToken = (token: string | null) => { apiToken = token }
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1').replace(/\/$/, '')
 
 export type ApiTask = {
@@ -33,23 +36,36 @@ export type TaskSuggestion = {
 }
 type Envelope<T> = { success: boolean; data: T }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, requiresAuth = true): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: { ...(typeof FormData !== 'undefined' && init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(init.headers || {}) },
+      headers: { ...(typeof FormData !== 'undefined' && init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(requiresAuth && apiToken ? { Authorization: `Bearer ${apiToken}` } : {}), ...(init.headers || {}) },
     })
   } catch {
     throw new Error('Cannot reach the local assistant service. Start the backend at 127.0.0.1:8000 and retry.')
   }
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
+    if (response.status === 401 && requiresAuth && apiToken) {
+      apiToken = null
+      window.dispatchEvent(new Event('assistant:unauthorized'))
+    }
     const detail = typeof payload.detail === 'string' ? payload.detail : 'The request failed.'
     throw new Error(detail)
   }
   return (payload as Envelope<T>).data
 }
+
+
+export const authStatus = () => request<{ configured: boolean; mode: string }>('/auth/status', {}, false)
+export const authSetup = (password: string) =>
+  request<{ access_token: string; token_type: string; expires_at: string }>('/auth/setup', { method: 'POST', body: JSON.stringify({ password }) }, false)
+export const authLogin = (password: string) =>
+  request<{ access_token: string; token_type: string; expires_at: string }>('/auth/login', { method: 'POST', body: JSON.stringify({ password }) }, false)
+export const authLogout = () =>
+  request<{ signed_out: boolean }>('/auth/logout', { method: 'POST' })
 
 export const getHealth = () => request<{ status: string }>('/health')
 export const listTasks = async () => (await request<{ items: ApiTask[] }>('/tasks')).items
