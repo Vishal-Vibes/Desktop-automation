@@ -38,6 +38,12 @@
 - Duplicate review/approval attempts are rejected.
 - Tests mock the calendar provider to verify the approval gate.
 
+### Local Windows launch
+- Added `Start-Sarvy.bat` and `Stop-Sarvy.bat` with PowerShell scripts under `scripts/`.
+- Launcher bootstraps the Python venv, backend dependencies, local environment template and frontend dependencies when missing.
+- Starts FastAPI and Vite bound to loopback, checks readiness and opens the browser; writes logs/PIDs under the current Windows user's LocalAppData.
+- This is a local browser launch helper, not a native desktop installer. Actual execution on the owner's Windows machine has not been verified from this environment.
+
 ### Frontend
 - Email UI uses live backend API calls for inbox, Gmail sync, analysis, suggestion review and draft replies.
 - Task UI persists task changes.
