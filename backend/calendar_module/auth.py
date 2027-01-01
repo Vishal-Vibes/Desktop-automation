@@ -1,37 +1,48 @@
+from __future__ import annotations
+
+import json
 import os
+from pathlib import Path
+
+import keyring
+from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
-from google.auth.transport.requests import Request
 
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-CREDENTIALS_FILE = os.path.join(BASE_DIR, "credentials.json")
-TOKEN_FILE = os.path.join(BASE_DIR, "token.json")
+SERVICE_NAME = "FacultyDesktopAssistant"
+TOKEN_KEY = "calendar-oauth-token"
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+CREDENTIALS_FILE = Path(os.getenv("GOOGLE_CALENDAR_CLIENT_FILE", os.getenv("GOOGLE_OAUTH_CLIENT_FILE", str(BACKEND_DIR / "credentials.json"))))
+LEGACY_TOKEN_FILE = BACKEND_DIR / "token.json"
 
 
 def get_google_credentials():
+    """Load Calendar OAuth credentials from the OS credential store.
 
-    credentials = None
+    A legacy ignored token.json is migrated into the credential store on first use.
+    """
+    stored = keyring.get_password(SERVICE_NAME, TOKEN_KEY)
+    if stored:
+        credentials = Credentials.from_authorized_user_info(json.loads(stored), SCOPES)
+    elif LEGACY_TOKEN_FILE.exists():
+        credentials = Credentials.from_authorized_user_file(str(LEGACY_TOKEN_FILE), SCOPES)
+        keyring.set_password(SERVICE_NAME, TOKEN_KEY, credentials.to_json())
+        LEGACY_TOKEN_FILE.unlink(missing_ok=True)
+    else:
+        credentials = None
 
-    if os.path.exists(TOKEN_FILE):
-        credentials = Credentials.from_authorized_user_file(
-            TOKEN_FILE, SCOPES
-        )
+    if credentials and credentials.expired and credentials.refresh_token:
+        credentials.refresh(Request())
+        keyring.set_password(SERVICE_NAME, TOKEN_KEY, credentials.to_json())
 
-    if not credentials or not credentials.valid:
+    if credentials and credentials.valid:
+        return credentials
 
-        if credentials and credentials.expired and credentials.refresh_token:
-            credentials.refresh(Request())
+    if not CREDENTIALS_FILE.exists():
+        raise RuntimeError(f"Google OAuth client file not found: {CREDENTIALS_FILE}")
 
-        else:
-            flow = InstalledAppFlow.from_client_secrets_file(
-                CREDENTIALS_FILE, SCOPES
-            )
-            credentials = flow.run_local_server(port=0)
-
-        with open(TOKEN_FILE, "w") as token:
-            token.write(credentials.to_json())
-
+    flow = InstalledAppFlow.from_client_secrets_file(str(CREDENTIALS_FILE), SCOPES)
+    credentials = flow.run_local_server(port=0, open_browser=True)
+    keyring.set_password(SERVICE_NAME, TOKEN_KEY, credentials.to_json())
     return credentials
